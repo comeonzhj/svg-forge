@@ -31,10 +31,20 @@
 
 前往 [Releases](../../releases)：
 
-- **macOS**（Apple silicon / Intel）：`.dmg`，使用 Developer ID 签名并已通过 Apple 公证。
+- **macOS**（Apple silicon）：`.dmg`，Developer ID 签名 + Apple 公证（notarized），双击即可运行。
 - **Windows 10/11 x64**：`.exe`（NSIS 安装包）或 `.msi`。
 
 > Windows 版本未做代码签名，首次运行 SmartScreen 可能提示"未知发布者"，选择"更多信息 → 仍要运行"即可。
+
+### 安装后第一步
+
+macOS / Windows 的本地引擎都需要一次性初始化（约 7–9 GB 下载）。首次打开应用后：
+
+1. 右上角点齿轮 → **Model**；
+2. 选 **Local model**；
+3. 选下载源（ModelScope / hf-mirror）后点 **Download model & set up**。
+
+下载期间可以先用 **Cloud** 后端（默认）出图。
 
 ## 让模型跑起来
 
@@ -98,9 +108,17 @@ macOS 发布版需要签名与公证：
 ```bash
 export APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
 export APPLE_ID="you@example.com"
-export APPLE_PASSWORD="app-specific-password"
+export APPLE_PASSWORD="app-specific-password"   # appleid.apple.com 生成的 App 专用密码
 export APPLE_TEAM_ID="TEAMID"
-npm run tauri build
+npm run tauri build                              # 构建时自动签名并公证 .app
+```
+
+如果只构建了 `--bundles app`，可以手动补公证：
+
+```bash
+ditto -c -k --keepParent "SVG Forge.app" app.zip
+xcrun notarytool submit app.zip --keychain-profile svgforge --wait
+xcrun stapler staple "SVG Forge.app"
 ```
 
 Windows 安装包由 GitHub Actions 在 `windows-latest` 上构建（见 `.github/workflows/release.yml`）。
