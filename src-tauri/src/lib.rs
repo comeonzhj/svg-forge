@@ -1,7 +1,7 @@
 mod b64;
 mod convert;
 mod engine;
-mod model;
+pub mod model;
 mod paths;
 mod settings;
 

@@ -40,8 +40,10 @@ fn url(mirror: &str, file: &str) -> String {
     }
 }
 
-fn emit(app: &AppHandle, payload: serde_json::Value) {
-    let _ = app.emit("setup:progress", payload);
+fn emit(app: Option<&AppHandle>, payload: serde_json::Value) {
+    if let Some(app) = app {
+        let _ = app.emit("setup:progress", payload);
+    }
 }
 
 /// Downloads the weights with resume support. Returns the model directory.
@@ -53,22 +55,36 @@ pub async fn download_model(
     base_percent: f64,
     span_percent: f64,
 ) -> Result<(), String> {
+    download_files(Some(&app), &mirror, dest, MODEL_FILES, cancel, base_percent, span_percent).await
+}
+
+/// Shared implementation, also exercised by examples/download_smoke.rs.
+pub async fn download_files(
+    app: Option<&AppHandle>,
+    mirror: &str,
+    dest: PathBuf,
+    files: &[ModelFile],
+    cancel: Arc<AtomicBool>,
+    base_percent: f64,
+    span_percent: f64,
+) -> Result<(), String> {
     std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+    // No total request timeout: a 6.7 GB stream over a slow link runs for hours.
+    // Idle stalls are caught per-read by the retry loop instead.
     let client = reqwest::Client::builder()
         .user_agent("SVG-Forge/0.1 (+https://github.com/comeonzhj/svg-forge)")
-        .timeout(std::time::Duration::from_secs(120))
         .connect_timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())?;
 
-    let total = total_bytes();
-    let mut completed: u64 = MODEL_FILES
+    let total: u64 = files.iter().map(|f| f.size).sum();
+    let mut completed: u64 = files
         .iter()
         .filter(|f| dest.join(f.name).exists())
         .map(|f| f.size)
         .sum();
 
-    for file in MODEL_FILES {
+    for file in files {
         let final_path = dest.join(file.name);
         if final_path.exists() {
             continue;
@@ -96,13 +112,13 @@ pub async fn download_model(
             let response = match request.send().await {
                 Ok(r) => r,
                 Err(err) => {
-                    emit(&app, json!({"stage":"model","log":format!("{}: {}", file.name, err),"percent": base_percent + span_percent * (completed as f64 / total as f64)}));
+                    emit(app, json!({"stage":"model","log":format!("{}: {}", file.name, err),"percent": base_percent + span_percent * (completed as f64 / total as f64)}));
                     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                     continue;
                 }
             };
             if !response.status().is_success() {
-                emit(&app, json!({"stage":"model","log":format!("{}: HTTP {}", file.name, response.status())}));
+                emit(app, json!({"stage":"model","log":format!("{}: HTTP {}", file.name, response.status())}));
                 tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                 continue;
             }
@@ -143,7 +159,7 @@ pub async fn download_model(
                             last_emit = std::time::Instant::now();
                             let overall = completed as f64 + have as f64;
                             emit(
-                                &app,
+                                app,
                                 json!({
                                     "stage": "model",
                                     "file": file.name,
@@ -157,7 +173,7 @@ pub async fn download_model(
                         }
                     }
                     Err(err) => {
-                        emit(&app, json!({"stage":"model","log":format!("{} interrupted: {}", file.name, err)}));
+                        emit(app, json!({"stage":"model","log":format!("{} interrupted: {}", file.name, err)}));
                         failed = true;
                         break;
                     }
@@ -184,7 +200,7 @@ pub async fn download_model(
     }
 
     emit(
-        &app,
+        app,
         json!({"stage":"model","percent": base_percent + span_percent, "label":"Model ready"}),
     );
     Ok(())

@@ -187,8 +187,9 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
                 </div>
                 <p className="section-hint">
                   Downloads Python, PyTorch and the 6.7 GB Unlimited-SVG weights into{" "}
-                  <code>{status?.dataDir ?? "app data"}</code>. On Apple silicon the model runs on
-                  Metal (slow, but fully offline); an NVIDIA GPU is much faster.
+                  <code>{status?.dataDir ?? "app data"}</code>. Local inference is fast on an NVIDIA
+                  GPU; on Apple silicon it is CPU-only and much slower (the automatic backend
+                  therefore prefers the cloud there).
                 </p>
 
                 <div className="field-row">
