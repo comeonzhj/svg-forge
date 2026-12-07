@@ -310,7 +310,7 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
                     >
                       <option value="auto">Auto</option>
                       <option value="cuda">NVIDIA CUDA</option>
-                      <option value="mps">Apple Metal (MPS)</option>
+                      <option value="mps">Apple Metal (MPS) — experimental</option>
                       <option value="cpu">CPU</option>
                     </select>
                   </label>

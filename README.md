@@ -23,6 +23,10 @@
   | 云端 Space | 直接调用 Hugging Face 上的 ZeroGPU Space，零下载、开箱即用 |
   | 自定义 Endpoint | 接入你自己的 vLLM / 任意 OpenAI 兼容服务 |
 
+## 界面
+
+![SVG Forge](docs/screenshot.png)
+
 ## 下载安装
 
 前往 [Releases](../../releases)：
@@ -50,13 +54,17 @@
 
 模型运行设备自动选择：**CUDA → Apple Metal (MPS) → CPU**。
 
-> Apple silicon 上可以跑（MPS），但速度明显慢于 NVIDIA GPU；追求速度请用云端或自己的 vLLM 服务。
+> **Apple 芯片说明**：本地推理在 Apple silicon 上走 CPU（正确但慢，约 0.3 tok/s），Metal(MPS)
+> 目前仍是实验性选项（torch 2.6 的 MPS 内核在这个模型上会输出退化结果）。因此在 macOS 上
+> "自动"后端会优先使用云端；想要速度请用 NVIDIA 机器或自己的 vLLM 服务。
 
 ### 方式二：云端（零配置）
 
 默认后端是"自动"：本地模型没装好时自动走 Hugging Face Space
 [`akhaliq/Unlimited-SVG-ZeroGPU`](https://huggingface.co/spaces/akhaliq/Unlimited-SVG-ZeroGPU)。
-免费额度受 ZeroGPU 配额限制，在 Settings → Advanced 里填自己的 `hf_` token 可以提升配额。
+免费额度受 ZeroGPU 配额限制（匿名访客大约每几小时只有几分钟 GPU 时间，复杂图可能一次就耗尽）。
+配额用尽时应用会直接显示 Space 的提示；在 Settings → Advanced 里填自己的 `hf_` token 可以获得
+PRO 配额，或者改用本地模型 / 自己的 vLLM 服务。
 
 ### 方式三：自己的 vLLM 服务
 

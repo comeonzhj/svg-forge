@@ -35,10 +35,16 @@ pub fn resolve_backend(settings: &Settings, paths: &AppPaths) -> Backend {
         "endpoint" => Backend::Endpoint,
         "space" => Backend::Space,
         _ => {
-            if paths.venv_ready() && paths.model_ready() {
-                Backend::Local
-            } else {
+            if !(paths.venv_ready() && paths.model_ready()) {
+                return Backend::Space;
+            }
+            // On macOS automatic mode prefers the hosted Space: local Apple
+            // silicon inference is correct on CPU but far too slow for an
+            // interactive app, and Metal output is still experimental.
+            if cfg!(target_os = "macos") && settings.device == "auto" {
                 Backend::Space
+            } else {
+                Backend::Local
             }
         }
     }

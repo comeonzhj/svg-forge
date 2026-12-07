@@ -79,8 +79,13 @@ def pick_device(requested: str):
 
     if requested == "cuda" or (requested == "auto" and torch.cuda.is_available()):
         return "cuda"
-    if requested == "mps" or (requested == "auto" and torch.backends.mps.is_available()):
+    if requested == "mps":
         return "mps"
+    if requested == "auto" and sys.platform == "darwin":
+        # Auto never picks Metal: torch 2.6's MPS kernels produce degenerate
+        # tokens for this model (the CPU path is correct but slow). Metal stays
+        # available as an explicit opt-in.
+        return "cpu"
     if requested == "cpu":
         return "cpu"
     if requested == "auto":
@@ -88,20 +93,26 @@ def pick_device(requested: str):
     return requested
 
 
-def pick_dtype(device: str):
+def pick_dtype(device: str, requested: str = "auto"):
     import torch
 
+    if requested == "fp32":
+        return torch.float32
+    if requested == "fp16":
+        return torch.float16
+    if requested == "bf16":
+        return torch.bfloat16
     if device == "cpu":
         return torch.float32
     if device == "mps":
-        # bfloat16 is supported on Apple silicon; transformers' own loader is
-        # happiest with it, and it halves the weight footprint.
-        return torch.bfloat16
+        # Metal's bfloat16 support is uneven in torch 2.6 (vision attention
+        # produced degenerate tokens); float16 is the safe fast path.
+        return torch.float16
     return torch.bfloat16
 
 
 class Engine:
-    def __init__(self, model_dir: str, device: str, resolution: str = "auto"):
+    def __init__(self, model_dir: str, device: str, resolution: str = "auto", dtype: str = "auto"):
         import torch
 
         self.torch = torch
@@ -113,7 +124,7 @@ class Engine:
             self.resolution = 2048 if self.device == "cuda" else 1024
         else:
             self.resolution = int(resolution)
-        self.dtype = pick_dtype(self.device)
+        self.dtype = pick_dtype(self.device, dtype)
         self.model = None
         self.tokenizer = None
         self.load_error = None
@@ -210,7 +221,7 @@ class Engine:
                 image, (self.resolution, self.resolution),
                 color=tuple(int(x * 255) for x in transform.mean),
             )
-            image_tensors.append(transform(global_view).to(torch.bfloat16))
+            image_tensors.append(transform(global_view).to(self.dtype))
             spatial.append([1, 1])
             image_tokens = ([IMAGE_TOKEN_ID] * num_queries + [IMAGE_TOKEN_ID]) * num_queries
             image_tokens += [IMAGE_TOKEN_ID]
@@ -314,11 +325,12 @@ def main() -> int:
     parser.add_argument("--model-dir", required=True)
     parser.add_argument("--device", default="auto")
     parser.add_argument("--resolution", default="auto")
+    parser.add_argument("--dtype", default="auto", help="auto|fp32|fp16|bf16")
     parser.add_argument("--probe", action="store_true", help="load, report, exit")
     args = parser.parse_args()
 
     sys.stdout.reconfigure(line_buffering=True)
-    engine = Engine(args.model_dir, args.device, args.resolution)
+    engine = Engine(args.model_dir, args.device, args.resolution, args.dtype)
     try:
         engine.load()
     except Exception as exc:  # noqa: BLE001
