@@ -14,7 +14,11 @@ case "$(uname -s)-$(uname -m)" in
   *) echo "unsupported host: $(uname -s)-$(uname -m)"; exit 1 ;;
 esac
 
-OUT="$ROOT/src-tauri/binaries/uv-$TRIPLE"
+if [ "${EXT}" = "zip" ]; then
+  OUT="$ROOT/src-tauri/binaries/uv-$TRIPLE.exe"
+else
+  OUT="$ROOT/src-tauri/binaries/uv-$TRIPLE"
+fi
 if [ -f "$OUT" ] || [ -f "$OUT.exe" ]; then
   echo "uv already present for $TRIPLE"
   exit 0

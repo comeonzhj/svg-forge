@@ -120,6 +120,8 @@ impl EngineHandle {
             .arg(&paths.model)
             .arg("--device")
             .arg(&settings.device)
+            .arg("--resolution")
+            .arg(&settings.resolution)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

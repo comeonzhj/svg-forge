@@ -43,6 +43,32 @@ def log(*args):
     print(*args, file=sys.stderr, flush=True)
 
 
+# The vendored modelling code calls .cuda() inside forward(), which breaks on
+# Metal/CPU. These are one-line, behaviour-preserving rewrites applied to the
+# downloaded snapshot before transformers copies it into its module cache.
+SOURCE_PATCHES = [
+    (
+        "images_seq_mask[idx].unsqueeze(-1).cuda()",
+        "images_seq_mask[idx].unsqueeze(-1).to(images_in_this_batch.device)",
+    ),
+]
+
+
+def patch_model_sources(model_dir: str) -> None:
+    from pathlib import Path
+
+    path = Path(model_dir) / "modeling_unlimitedsvg.py"
+    if not path.exists():
+        return
+    source = path.read_text(encoding="utf-8")
+    patched = source
+    for old, new in SOURCE_PATCHES:
+        patched = patched.replace(old, new)
+    if patched != source:
+        path.write_text(patched, encoding="utf-8")
+        log("[patch] applied device-agnostic fixes to modeling_unlimitedsvg.py")
+
+
 def emit(payload):
     sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
     sys.stdout.flush()
@@ -75,12 +101,18 @@ def pick_dtype(device: str):
 
 
 class Engine:
-    def __init__(self, model_dir: str, device: str):
+    def __init__(self, model_dir: str, device: str, resolution: str = "auto"):
         import torch
 
         self.torch = torch
         self.model_dir = model_dir
         self.device = pick_device(device)
+        if resolution == "auto" or not resolution:
+            # 2048² is the reference resolution, but its 4096² attention maps do
+            # not fit in unified memory on Apple silicon; Metal/CPU use 1024².
+            self.resolution = 2048 if self.device == "cuda" else 1024
+        else:
+            self.resolution = int(resolution)
         self.dtype = pick_dtype(self.device)
         self.model = None
         self.tokenizer = None
@@ -93,6 +125,7 @@ class Engine:
         from transformers import AutoModel, AutoTokenizer
 
         started = time.time()
+        patch_model_sources(self.model_dir)
         emit({"type": "status", "stage": "tokenizer", "message": "Loading tokenizer"})
         self.tokenizer = AutoTokenizer.from_pretrained(self.model_dir, trust_remote_code=True)
 
@@ -112,7 +145,7 @@ class Engine:
         self.load_pil_images = module.load_pil_images
         self.BasicImageTransform = module.BasicImageTransform
 
-        emit({"type": "ready", "device": self.device,
+        emit({"type": "ready", "device": self.device, "resolution": self.resolution,
               "dtype": str(self.dtype).replace("torch.", ""),
               "load_ms": int((time.time() - started) * 1000),
               "torch": torch.__version__})
@@ -162,7 +195,7 @@ class Engine:
         prompt = self.format_messages(conversations=conversation, sft_format="plain", system_prompt="")
         images = self.load_pil_images(conversation)
         transform = self.BasicImageTransform(mean=(0.5, 0.5, 0.5), std=(0.5, 0.5, 0.5), normalize=True)
-        num_queries = math.ceil((INPUT_RESOLUTION // PATCH_SIZE) / DOWNSAMPLE_RATIO)
+        num_queries = math.ceil((self.resolution // PATCH_SIZE) / DOWNSAMPLE_RATIO)
         text_splits = prompt.split("<image>")
 
         tokenized_str: list[int] = []
@@ -174,7 +207,7 @@ class Engine:
             tokenized_str += sep_tokens
             seq_mask += [False] * len(sep_tokens)
             global_view = ImageOps.pad(
-                image, (INPUT_RESOLUTION, INPUT_RESOLUTION),
+                image, (self.resolution, self.resolution),
                 color=tuple(int(x * 255) for x in transform.mean),
             )
             image_tensors.append(transform(global_view).to(torch.bfloat16))
@@ -219,7 +252,7 @@ class Engine:
         input_ids = input_ids.unsqueeze(0).to(dev)
         images_ori = images_ori.to(dev)
         images_seq_mask = images_seq_mask.unsqueeze(0).to(dev)
-        images_crop = torch.zeros((1, 3, INPUT_RESOLUTION, INPUT_RESOLUTION), dtype=self.dtype, device=dev)
+        images_crop = torch.zeros((1, 3, self.resolution, self.resolution), dtype=self.dtype, device=dev)
 
         streamer = TextIteratorStreamer(self.tokenizer, skip_prompt=True, skip_special_tokens=False, timeout=7200.0)
         kwargs = dict(
@@ -280,11 +313,12 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model-dir", required=True)
     parser.add_argument("--device", default="auto")
+    parser.add_argument("--resolution", default="auto")
     parser.add_argument("--probe", action="store_true", help="load, report, exit")
     args = parser.parse_args()
 
     sys.stdout.reconfigure(line_buffering=True)
-    engine = Engine(args.model_dir, args.device)
+    engine = Engine(args.model_dir, args.device, args.resolution)
     try:
         engine.load()
     except Exception as exc:  # noqa: BLE001

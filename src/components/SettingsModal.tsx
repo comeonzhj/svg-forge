@@ -300,18 +300,35 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
               </div>
 
               <div className="section">
-                <h4>Local device</h4>
-                <label className="select-inline">
-                  <select
-                    value={draft.device}
-                    onChange={(e) => update("device", e.target.value as Settings["device"])}
-                  >
-                    <option value="auto">Auto</option>
-                    <option value="cuda">CUDA</option>
-                    <option value="mps">Apple Metal (MPS)</option>
-                    <option value="cpu">CPU</option>
-                  </select>
-                </label>
+                <h4>Local engine</h4>
+                <div className="field-row">
+                  <label>
+                    Device
+                    <select
+                      value={draft.device}
+                      onChange={(e) => update("device", e.target.value as Settings["device"])}
+                    >
+                      <option value="auto">Auto</option>
+                      <option value="cuda">NVIDIA CUDA</option>
+                      <option value="mps">Apple Metal (MPS)</option>
+                      <option value="cpu">CPU</option>
+                    </select>
+                  </label>
+                  <label>
+                    Input resolution
+                    <select
+                      value={draft.resolution}
+                      onChange={(e) => update("resolution", e.target.value as Settings["resolution"])}
+                    >
+                      <option value="auto">Auto (2048 on CUDA, 1024 otherwise)</option>
+                      <option value="2048">2048 (max detail, needs 30 GB+)</option>
+                      <option value="1024">1024 (lighter, Metal/CPU friendly)</option>
+                    </select>
+                  </label>
+                </div>
+                <p className="section-hint">
+                  Changing the device or resolution restarts the local engine on the next run.
+                </p>
               </div>
 
               <div className="section">

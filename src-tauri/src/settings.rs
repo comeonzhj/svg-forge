@@ -10,6 +10,8 @@ pub struct Settings {
     pub mirror: String,
     /// auto | cuda | mps | cpu
     pub device: String,
+    /// auto | 1024 | 2048
+    pub resolution: String,
     pub endpoint_base: String,
     pub endpoint_model: String,
     pub endpoint_key: String,
@@ -29,6 +31,7 @@ impl Default for Settings {
             backend: "auto".into(),
             mirror: "modelscope".into(),
             device: "auto".into(),
+            resolution: "auto".into(),
             endpoint_base: "http://127.0.0.1:10000/v1".into(),
             endpoint_model: "Unlimited-SVG".into(),
             endpoint_key: String::new(),

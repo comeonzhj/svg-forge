@@ -53,8 +53,20 @@ fn get_settings(state: State<'_, AppState>) -> Settings {
 
 #[tauri::command]
 fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), String> {
+    let (device_changed, resolution_changed) = {
+        let current = state.settings.lock().unwrap();
+        (
+            current.device != settings.device,
+            current.resolution != settings.resolution,
+        )
+    };
     settings.save(&state.paths.settings_file)?;
     *state.settings.lock().unwrap() = settings;
+    if device_changed || resolution_changed {
+        // the sidecar bakes device/resolution in at spawn time
+        let engine = state.engine.clone();
+        tauri::async_runtime::spawn(async move { engine.stop().await });
+    }
     Ok(())
 }
 

@@ -7,6 +7,7 @@ export interface Settings {
   backend: BackendKind;
   mirror: "modelscope" | "hf-mirror";
   device: "auto" | "cuda" | "mps" | "cpu";
+  resolution: "auto" | "1024" | "2048";
   endpointBase: string;
   endpointModel: string;
   endpointKey: string;
