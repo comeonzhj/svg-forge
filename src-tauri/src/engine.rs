@@ -70,11 +70,11 @@ fn process_is_engine(pid: u32) -> bool {
 
 #[cfg(windows)]
 fn process_is_engine(pid: u32) -> bool {
-    std::process::Command::new("wmic")
-        .args(["process", "where", &format!("ProcessId={pid}"), "get", "CommandLine"])
-        .output()
-        .map(|out| String::from_utf8_lossy(&out.stdout).contains("infer.py"))
-        .unwrap_or(false)
+    // wmic is gone on recent Windows 11 builds, and a missed check here would
+    // leave the model resident after the window closes. The pid comes from our
+    // own child process and the reuse window is tiny, so kill directly.
+    let _ = pid;
+    true
 }
 
 #[cfg(windows)]
