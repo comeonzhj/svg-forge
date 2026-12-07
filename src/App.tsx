@@ -9,20 +9,20 @@ import {
   type EngineStatus,
   type Settings,
 } from "./lib/api";
+import { makeT, type Lang } from "./lib/i18n";
 import { SettingsModal } from "./components/SettingsModal";
 import {
-  IconChip,
   IconClipboard,
-  IconCloud,
   IconCode,
   IconCopy,
   IconDownload,
   IconFolder,
   IconGear,
   IconImage,
-  IconServer,
-  IconSparkle,
+  IconSpark,
   IconVector,
+  LogoGlyph,
+  SparkOutline,
 } from "./components/Icons";
 
 type Status = "idle" | "preparing" | "converting" | "done" | "error";
@@ -54,6 +54,9 @@ export default function App() {
   const requestId = useRef(0);
   const startedAt = useRef(0);
   const toastTimer = useRef<number | null>(null);
+
+  const lang: Lang = settings?.language === "en" ? "en" : "zh";
+  const t = useMemo(() => makeT(lang), [lang]);
 
   const flash = useCallback((message: string) => {
     setToast(message);
@@ -98,7 +101,7 @@ export default function App() {
       if (event.id !== requestId.current) return;
       rawRef.current += event.text;
       if (typeof event.tokens === "number") setTokens(event.tokens);
-      else setTokens((t) => t + 1);
+      else setTokens((value) => value + 1);
     }));
     track(events.onConvertRound((event) => {
       if (event.id !== requestId.current) return;
@@ -112,17 +115,18 @@ export default function App() {
       setStatus(event.svg ? "done" : "error");
       setElapsed(event.ms);
       setEngineMsg("");
-      if (!event.svg) {
-        setError("The model did not finish a complete <svg> document. Try again or raise the token limit.");
-      }
+      if (!event.svg) setError(makeT(settings?.language === "en" ? "en" : "zh")("incomplete"));
       refreshStatus();
     }));
     track(events.onConvertError((event) => {
+      // localized hint for the most common cloud failure
       if (event.id !== requestId.current) return;
       setStatus(event.cancelled ? "idle" : "error");
-      setError(event.cancelled ? null : event.message);
+      const message = event.message;
+      const friendly = /ZeroGPUQuotaExceeded/i.test(message ?? "") ? t("quotaError") : message;
+      setError(event.cancelled ? null : friendly);
       setEngineMsg("");
-      if (!event.cancelled) flash(event.message);
+      if (!event.cancelled) flash(friendly ?? "");
     }));
     track(events.onEngineStatus((event) => {
       if (event.message) setEngineMsg(event.state === "ready" ? "" : String(event.message));
@@ -138,7 +142,7 @@ export default function App() {
       disposed = true;
       unlisteners.forEach((fn) => fn());
     };
-  }, [flash, refreshStatus]);
+  }, [flash, refreshStatus, settings?.language, t]);
 
   useEffect(() => {
     if (status !== "converting") return;
@@ -205,14 +209,14 @@ export default function App() {
     try {
       const dataUrl = await api.readClipboardImage();
       if (!dataUrl) {
-        flash("No image on the clipboard");
+        flash(t("noClipboard"));
         return;
       }
       await applyImage(dataUrl, "Clipboard");
     } catch (err) {
       flash(String(err));
     }
-  }, [applyImage, flash]);
+  }, [applyImage, flash, t]);
 
   const openFile = useCallback(async () => {
     const { open } = await import("@tauri-apps/plugin-dialog");
@@ -237,18 +241,28 @@ export default function App() {
     if (!path) return;
     try {
       await api.saveSvg(path, svg);
-      flash("SVG saved");
+      flash(t("savedDone"));
     } catch (err) {
       flash(String(err));
     }
-  }, [flash, source, svg]);
+  }, [flash, source, svg, t]);
 
   const copySvgCode = useCallback(async () => {
     if (!svg) return;
     const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
     await writeText(svg);
-    flash("SVG code copied");
-  }, [flash, svg]);
+    flash(t("copyDone"));
+  }, [flash, svg, t]);
+
+  const setLanguage = useCallback(
+    async (next: Lang) => {
+      if (!settings) return;
+      const updated = { ...settings, language: next };
+      setSettings(updated);
+      await api.saveSettings(updated).catch(() => undefined);
+    },
+    [settings],
+  );
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -263,6 +277,9 @@ export default function App() {
       } else if (event.key === "Enter") {
         event.preventDefault();
         void convert();
+      } else if (event.key === ",") {
+        event.preventDefault();
+        setShowSettings(true);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -304,49 +321,52 @@ export default function App() {
 
   const backendLabel = useMemo(() => {
     const kind = engine?.backend ?? "space";
-    if (kind === "local") return engine?.device ? "Local · " + engine.device.toUpperCase() : "Local model";
-    if (kind === "endpoint") return "Remote endpoint";
-    return "Cloud · HF Space";
-  }, [engine]);
-
-  const backendIcon =
-    engine?.backend === "local" ? <IconChip /> : engine?.backend === "endpoint" ? <IconServer /> : <IconCloud />;
+    if (kind === "local") {
+      return engine?.device ? t("localBackend") + " · " + engine.device.toUpperCase() : t("localBackend");
+    }
+    if (kind === "endpoint") return t("endpointBackend");
+    return t("cloudBackend");
+  }, [engine, t]);
 
   return (
     <div className="app">
-      <header className="titlebar" data-tauri-drag-region>
+      <header className="topbar" data-tauri-drag-region>
         <div className="brand" data-tauri-drag-region>
-          <span className="brand-mark">
-            <IconVector width={20} height={20} />
-          </span>
-          <div className="brand-text" data-tauri-drag-region>
-            <strong>SVG Forge</strong>
-            <span>image to editable vector</span>
-          </div>
+          <LogoGlyph size={22} className="brand-glyph" />
+          <span className="brand-name">SVG Forge</span>
+          <span className="brand-sub">{t("tagline")}</span>
         </div>
-        <div className="titlebar-actions">
-          <button className="pill" onClick={() => setShowSettings(true)} title="Model settings">
-            {backendIcon}
-            <span>{backendLabel}</span>
+        <div className="topbar-right">
+          <div className="lang-switch">
+            <button className={lang === "zh" ? "active" : ""} onClick={() => void setLanguage("zh")}>
+              中文
+            </button>
+            <button className={lang === "en" ? "active" : ""} onClick={() => void setLanguage("en")}>
+              EN
+            </button>
+          </div>
+          <button className="status-pill" onClick={() => setShowSettings(true)} title={t("settings")}>
+            <span className="status-dot" />
+            {backendLabel}
           </button>
-          <button className="icon-button" onClick={() => setShowSettings(true)} title="Settings">
+          <button className="icon-btn" onClick={() => setShowSettings(true)} title={t("settings")}>
             <IconGear />
           </button>
         </div>
       </header>
 
-      <main className={"workspace" + (dragging ? " dragging" : "")}>
-        <section className="pane pane-source">
-          <div className="pane-head">
-            <h2>
-              <IconImage width={16} height={16} /> Source image
+      <main className={"workbench" + (dragging ? " dragging" : "")}>
+        <section className="card source-card">
+          <div className="card-head">
+            <h2 className="card-title">
+              <IconImage width={15} height={15} /> {t("source")}
             </h2>
-            <div className="pane-head-actions">
-              <button className="ghost" onClick={() => void pasteImage()}>
-                <IconClipboard width={15} height={15} /> Paste
+            <div className="head-actions">
+              <button className="ghost-pill" onClick={() => void pasteImage()}>
+                <IconClipboard width={14} height={14} /> {t("paste")}
               </button>
-              <button className="ghost" onClick={() => void openFile()}>
-                <IconFolder width={15} height={15} /> Open
+              <button className="ghost-pill" onClick={() => void openFile()}>
+                <IconFolder width={14} height={14} /> {t("open")}
               </button>
             </div>
           </div>
@@ -372,25 +392,23 @@ export default function App() {
               <img className="source-image" src={source.dataUrl} alt={source.name} />
             ) : (
               <div className="dropzone">
-                <div className="dropzone-icon">
-                  <IconVector width={26} height={26} />
-                </div>
-                <p className="dropzone-title">Drop an image here</p>
-                <p className="dropzone-sub">or press Cmd+V to paste from the clipboard</p>
-                <button className="primary" onClick={() => void openFile()}>
-                  Choose image
+                <SparkOutline size={44} className="dropzone-art" style={{ color: "#d6d3d1" }} />
+                <p className="dropzone-title">{t("dropTitle")}</p>
+                <p className="dropzone-sub">{t("dropSub")}</p>
+                <button className="ghost-pill" onClick={() => void openFile()}>
+                  {t("chooseImage")}
                 </button>
               </div>
             )}
             {busy && (
               <div className="stage-overlay">
                 <div className="spinner" />
-                <span>{status === "preparing" ? "Preparing image…" : engineMsg || "Tracing vectors…"}</span>
+                <span>{status === "preparing" ? t("preparing") : engineMsg || t("tracing")}</span>
               </div>
             )}
           </div>
 
-          <div className="pane-foot">
+          <div className="card-foot">
             <div className="meta">
               {source ? (
                 <>
@@ -402,13 +420,13 @@ export default function App() {
                   </span>
                 </>
               ) : (
-                <span className="meta-dim">No image loaded</span>
+                <span className="meta-dim">{t("noImage")}</span>
               )}
             </div>
-            <div className="foot-actions">
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {source && (
                 <button
-                  className="ghost"
+                  className="ghost-pill"
                   onClick={() => {
                     setSource(null);
                     setSvg(null);
@@ -417,36 +435,36 @@ export default function App() {
                     setError(null);
                   }}
                 >
-                  Clear
+                  {t("clear")}
                 </button>
               )}
-              <button className="primary" disabled={!source || busy} onClick={() => void convert()}>
-                <IconSparkle width={16} height={16} />
-                {busy ? "Converting…" : svg ? "Convert again" : "Convert to SVG"}
+              <button className="cta" disabled={!source || busy} onClick={() => void convert()}>
+                <IconSpark width={15} height={15} />
+                {busy ? t("converting") : svg ? t("convertAgain") : t("convert")}
               </button>
             </div>
           </div>
         </section>
 
-        <section className="pane pane-output">
-          <div className="pane-head">
-            <h2>
-              <IconVector width={16} height={16} /> Vector output
+        <section className="card output-card">
+          <div className="card-head">
+            <h2 className="card-title">
+              <IconVector width={15} height={15} /> {t("output")}
             </h2>
-            <div className="pane-head-actions">
-              <div className="segmented">
+            <div className="head-actions">
+              <div className="pill-group">
                 <button className={tab === "preview" ? "active" : ""} onClick={() => setTab("preview")}>
-                  Preview
+                  {t("preview")}
                 </button>
                 <button className={tab === "code" ? "active" : ""} onClick={() => setTab("code")}>
-                  <IconCode width={14} height={14} /> Code
+                  <IconCode width={13} height={13} /> {t("code")}
                 </button>
               </div>
-              <button className="ghost" disabled={!svg} onClick={() => void copySvgCode()}>
-                <IconCopy width={15} height={15} /> Copy
+              <button className="ghost-pill" disabled={!svg} onClick={() => void copySvgCode()}>
+                <IconCopy width={14} height={14} /> {t("copy")}
               </button>
-              <button className="ghost" disabled={!svg} onClick={() => void saveSvgFile()}>
-                <IconDownload width={15} height={15} /> Save
+              <button className="ghost-pill" disabled={!svg} onClick={() => void saveSvgFile()}>
+                <IconDownload width={14} height={14} /> {t("save")}
               </button>
             </div>
           </div>
@@ -454,28 +472,30 @@ export default function App() {
           {error && (
             <div className="error-banner" role="alert">
               <span>{error}</span>
-              <button className="icon-button" onClick={() => setError(null)} aria-label="Dismiss">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <button className="icon-btn" onClick={() => setError(null)} aria-label="Dismiss">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
                   <path d="M18 6 6 18M6 6l12 12" strokeLinecap="round" />
                 </svg>
               </button>
             </div>
           )}
 
-          <div className={"output " + tab}>
+          <div className="preview">
             {tab === "preview" ? (
               svgPreview ? (
-                <div className="canvas">
+                <div className="preview-inner">
                   <div
-                    className={"svg-host" + (status === "converting" ? " streaming" : "")}
+                    className="svg-host"
                     dangerouslySetInnerHTML={{ __html: svgPreview }}
                   />
                 </div>
               ) : (
                 <div className="placeholder">
-                  <IconVector width={36} height={36} />
-                  <p>Your vector appears here</p>
-                  <span>Drop or paste an image to start tracing</span>
+                  <SparkOutline size={54} className="placeholder-art" style={{ color: "#0c0a09" }} />
+                  <h1>
+                    {t("emptyTitleA")} <em>{t("emptyHighlight")}</em>
+                  </h1>
+                  <p>{t("emptySub")}</p>
                 </div>
               )
             ) : (
@@ -486,20 +506,15 @@ export default function App() {
           <div className="statusbar">
             <span className="status-item">
               {busy ? <span className="dot live" /> : svg ? <span className="dot ok" /> : <span className="dot" />}
-              {busy ? "Generating" : svg ? "Ready" : status === "error" ? "Failed" : "Idle"}
+              {busy ? t("generating") : svg ? t("ready") : status === "error" ? t("failed") : t("idle")}
             </span>
             {tokens > 0 && <span className="status-item">{tokens.toLocaleString()} tokens</span>}
             {elapsed > 0 && <span className="status-item">{(elapsed / 1000).toFixed(1)}s</span>}
             {svg && <span className="status-item">{(new Blob([svg]).size / 1024).toFixed(1)} KB</span>}
             <span className="status-item backend">
-              {backendIcon}
+              <span className="status-dot" />
               {backendLabel}
             </span>
-            {error && (
-              <span className="status-item error" title={error}>
-                {error}
-              </span>
-            )}
           </div>
         </section>
       </main>
@@ -510,6 +525,7 @@ export default function App() {
         <SettingsModal
           settings={settings}
           engine={engine}
+          t={t}
           onClose={() => setShowSettings(false)}
           onSaved={(next) => {
             setSettings(next);

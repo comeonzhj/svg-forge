@@ -8,6 +8,8 @@ pub struct Settings {
     pub backend: String,
     /// modelscope | hf-mirror
     pub mirror: String,
+    /// zh | en
+    pub language: String,
     /// auto | cuda | mps | cpu
     pub device: String,
     /// auto | 1024 | 2048
@@ -30,6 +32,7 @@ impl Default for Settings {
         Self {
             backend: "auto".into(),
             mirror: "modelscope".into(),
+            language: "zh".into(),
             device: "auto".into(),
             resolution: "auto".into(),
             endpoint_base: "http://127.0.0.1:10000/v1".into(),

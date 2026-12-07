@@ -32,6 +32,51 @@ fn emit_progress(app: &AppHandle, payload: Value) {
     let _ = app.emit("setup:progress", payload);
 }
 
+/// Kills a python engine left behind by a previous run (crash, force quit).
+/// The pid file also carries a marker so a recycled pid is never touched.
+pub fn kill_orphan_engine(paths: &AppPaths) {
+    let pid_file = paths.runtime.join("engine.pid");
+    let Ok(raw) = std::fs::read_to_string(&pid_file) else {
+        return;
+    };
+    let pid = raw.trim().parse::<u32>().unwrap_or(0);
+    if pid > 0 && process_is_engine(pid) {
+        #[cfg(unix)]
+        {
+            let _ = std::process::Command::new("kill")
+                .arg("-9")
+                .arg(pid.to_string())
+                .status();
+        }
+        #[cfg(windows)]
+        {
+            let _ = std::process::Command::new("taskkill")
+                .args(["/F", "/PID", &pid.to_string()])
+                .status();
+        }
+        eprintln!("[engine] killed orphaned engine pid {pid}");
+    }
+    let _ = std::fs::remove_file(&pid_file);
+}
+
+#[cfg(unix)]
+fn process_is_engine(pid: u32) -> bool {
+    std::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "command="])
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).contains("infer.py"))
+        .unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn process_is_engine(pid: u32) -> bool {
+    std::process::Command::new("wmic")
+        .args(["process", "where", &format!("ProcessId={pid}"), "get", "CommandLine"])
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).contains("infer.py"))
+        .unwrap_or(false)
+}
+
 #[cfg(windows)]
 fn hide_console(cmd: &mut tokio::process::Command) {
     use std::os::windows::process::CommandExt;
@@ -245,6 +290,10 @@ impl EngineHandle {
             }
         }
 
+        if let Some(pid) = child.id() {
+            let pid_file = paths.runtime.join("engine.pid");
+            let _ = std::fs::write(&pid_file, pid.to_string());
+        }
         *self.inner.lock().await = Some(EngineProc { child, stdin });
         Ok(tx.subscribe())
     }

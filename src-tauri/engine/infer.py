@@ -111,6 +111,47 @@ def pick_dtype(device: str, requested: str = "auto"):
     return torch.bfloat16
 
 
+def _tune_process(device: str) -> None:
+    """Keep the desktop responsive while the model runs.
+
+    torch defaults to one thread per core, which on a laptop starves the UI and
+    everything else on the machine. Leave two cores for the system and drop the
+    process priority so audio/typing stay smooth.
+    """
+    import torch
+
+    cores = os.cpu_count() or 4
+    threads = max(1, min(cores - 2, 8))
+    torch.set_num_threads(threads)
+    try:
+        torch.set_num_interop_threads(1)
+    except Exception:
+        pass
+    if sys.platform != "win32":
+        try:
+            current = os.nice(0)
+            os.nice(max(0, 15 - current))
+        except Exception:
+            pass
+    if device == "mps":
+        try:
+            # Leave headroom so Metal allocations cannot push the whole machine
+            # into swap; a swap storm is what makes macOS freeze.
+            torch.mps.set_per_process_memory_fraction(0.60)
+        except Exception:
+            pass
+    log(f"[tune] threads={threads} device={device}")
+
+
+def _available_bytes() -> int:
+    try:
+        import psutil
+
+        return int(psutil.virtual_memory().available)
+    except Exception:
+        return -1
+
+
 class Engine:
     def __init__(self, model_dir: str, device: str, resolution: str = "auto", dtype: str = "auto"):
         import torch
@@ -136,6 +177,17 @@ class Engine:
         from transformers import AutoModel, AutoTokenizer
 
         started = time.time()
+        _tune_process(self.device)
+        need = 9 * 1024 ** 3 if self.resolution <= 1024 else 13 * 1024 ** 3
+        available = _available_bytes()
+        if os.environ.get("SVG_FORGE_SKIP_MEM_GUARD") == "1":
+            available = -1
+        if available > 0 and available < need:
+            raise RuntimeError(
+                f"Not enough free memory: {available / 1024 ** 3:.1f} GB available, "
+                f"about {need / 1024 ** 3:.0f} GB needed. Close some apps, or switch the "
+                f"device/resolution in settings to use the cloud instead."
+            )
         patch_model_sources(self.model_dir)
         emit({"type": "status", "stage": "tokenizer", "message": "Loading tokenizer"})
         self.tokenizer = AutoTokenizer.from_pretrained(self.model_dir, trust_remote_code=True)
@@ -162,7 +214,20 @@ class Engine:
               "torch": torch.__version__})
 
     def _load_weights(self, AutoModel):
-        import torch
+        """Prefer a streaming load: copy one tensor at a time straight from the
+        safetensors shard into an already-allocated model.
+
+        The naive path holds a full 6.7 GB state dict plus a second 6.7 GB of
+        model weights (and then a third copy on the way to Metal), which is what
+        pushes a 24 GB laptop into swap.
+        """
+        try:
+            model = self._load_weights_streaming(AutoModel)
+            log("[load] streaming loader used")
+            return model
+        except Exception as exc:  # noqa: BLE001 - fall back to transformers
+            log(f"[load] streaming loader unavailable ({exc!r}); falling back")
+            import torch  # noqa: F401
 
         kwargs = dict(
             trust_remote_code=True,
@@ -193,6 +258,45 @@ class Engine:
                 return AutoModel.from_pretrained(self.model_dir, **{**kwargs, **options})
             finally:
                 state = None
+
+    def _load_weights_streaming(self, AutoModel):
+        import glob
+
+        import torch
+        from safetensors import safe_open
+        from transformers import AutoConfig
+
+        config = AutoConfig.from_pretrained(self.model_dir, trust_remote_code=True)
+        previous = torch.get_default_dtype()
+        torch.set_default_dtype(self.dtype)
+        try:
+            model = AutoModel.from_config(config, trust_remote_code=True)
+        finally:
+            torch.set_default_dtype(previous)
+
+        state = model.state_dict()
+        shards = sorted(glob.glob(os.path.join(self.model_dir, "model*.safetensors")))
+        if not shards:
+            raise RuntimeError("no safetensors shards found")
+        loaded = 0
+        with torch.no_grad():
+            for shard in shards:
+                with safe_open(shard, framework="pt", device="cpu") as handle:
+                    for key in handle.keys():
+                        target = state.get(key)
+                        if target is None:
+                            continue
+                        tensor = handle.get_tensor(key)
+                        if tuple(target.shape) != tuple(tensor.shape):
+                            continue
+                        target.copy_(tensor.to(dtype=target.dtype))
+                        loaded += 1
+                        del tensor
+        del state
+        log(f"[load] streamed {loaded} tensors")
+        if loaded == 0:
+            raise RuntimeError("no matching tensors in the checkpoint")
+        return model
 
     # ------------------------------------------------------------ generation
     def _build_inputs(self, image_path: str, partial_svg: str):
@@ -313,6 +417,11 @@ class Engine:
                     stream_out({"type": "delta", "id": rid, "text": chunk, "tokens": produced})
         finally:
             thread.join(timeout=120.0)
+            if self.device == "mps":
+                try:
+                    self.torch.mps.empty_cache()
+                except Exception:
+                    pass
         elapsed = max(time.perf_counter() - started, 1e-6)
         if errors:
             raise errors[0]

@@ -1,49 +1,28 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  api,
-  events,
-  type EngineStatus,
-  type Settings,
-} from "../lib/api";
-import { IconChip, IconCloud, IconClose, IconServer, IconSparkle } from "./Icons";
+import { api, events, type EngineStatus, type Settings } from "../lib/api";
+import type { MessageKey } from "../lib/i18n";
+import { IconChip, IconCloud, IconClose, IconServer, IconSpark } from "./Icons";
 
 interface Props {
   settings: Settings;
   engine: EngineStatus | null;
+  t: (key: MessageKey) => string;
   onClose: () => void;
   onSaved: (settings: Settings) => void;
 }
 
-const BACKENDS: Array<{
+interface BackendOption {
   id: Settings["backend"];
-  title: string;
-  hint: string;
+  titleKey: MessageKey;
+  hintKey: MessageKey;
   icon: ReactNode;
-}> = [
-  {
-    id: "auto",
-    title: "Automatic",
-    hint: "Local model when installed, otherwise the hosted Space",
-    icon: <IconSparkle />,
-  },
-  {
-    id: "local",
-    title: "Local model",
-    hint: "Unlimited-SVG runs on this machine (GPU recommended)",
-    icon: <IconChip />,
-  },
-  {
-    id: "space",
-    title: "Cloud",
-    hint: "Hugging Face ZeroGPU Space, no download",
-    icon: <IconCloud />,
-  },
-  {
-    id: "endpoint",
-    title: "Endpoint",
-    hint: "Your own vLLM / OpenAI-compatible server",
-    icon: <IconServer />,
-  },
+}
+
+const BACKENDS: BackendOption[] = [
+  { id: "auto", titleKey: "auto", hintKey: "autoHint", icon: <IconSpark /> },
+  { id: "local", titleKey: "local", hintKey: "localHint", icon: <IconChip /> },
+  { id: "space", titleKey: "cloud", hintKey: "cloudHint", icon: <IconCloud /> },
+  { id: "endpoint", titleKey: "endpoint", hintKey: "endpointHint", icon: <IconServer /> },
 ];
 
 function formatBytes(bytes: number): string {
@@ -53,7 +32,7 @@ function formatBytes(bytes: number): string {
   return (bytes / 1024 ** 2).toFixed(0) + " MB";
 }
 
-export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
+export function SettingsModal({ settings, engine, t, onClose, onSaved }: Props) {
   const [draft, setDraft] = useState<Settings>(settings);
   const [tab, setTab] = useState<"model" | "advanced">("model");
   const [status, setStatus] = useState<EngineStatus | null>(engine);
@@ -85,10 +64,7 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
         if (typeof event.percent === "number") setPercent(Math.min(100, event.percent));
         if (event.label) setStageLabel(event.label);
         if (event.log) {
-          setLog((prev) => {
-            const next = [...prev, event.log as string];
-            return next.slice(-200);
-          });
+          setLog((prev) => [...prev, event.log as string].slice(-200));
         }
       }),
     );
@@ -96,14 +72,14 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
       events.onSetupFinished((event) => {
         setSetupRunning(false);
         if (event.ok) {
-          setStageLabel("Ready");
+          setStageLabel(t("setupDone"));
           setPercent(100);
           api.engineStatus().then(setStatus).catch(() => undefined);
         } else if (event.cancelled) {
-          setStageLabel("Setup cancelled");
+          setStageLabel(t("cancelled"));
         } else {
-          setError(event.message ?? "Setup failed");
-          setStageLabel("Setup failed");
+          setError(event.message ?? t("setupFailed"));
+          setStageLabel(t("setupFailed"));
         }
       }),
     );
@@ -111,7 +87,7 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
       disposed = true;
       cleanups.forEach((fn) => fn());
     };
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
@@ -128,7 +104,7 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
     setLog([]);
     setPercent(0);
     setSetupRunning(true);
-    setStageLabel("Starting…");
+    setStageLabel(t("starting"));
     try {
       await api.startSetup(draft.mirror, isWindows ? draft.torchVariant : "cpu", false);
     } catch (err) {
@@ -137,27 +113,27 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
     }
   };
 
-  const localReady = status?.venvReady && status?.modelReady;
+  const localReady = Boolean(status?.venvReady && status?.modelReady);
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal">
         <header className="modal-head">
           <div>
-            <h3>Settings</h3>
-            <p>Choose how SVG Forge runs Unlimited-SVG</p>
+            <h3>{t("settings")}</h3>
+            <p>{t("settingsSub")}</p>
           </div>
-          <button className="icon-button" onClick={onClose} aria-label="Close">
+          <button className="icon-btn" onClick={onClose} aria-label="Close">
             <IconClose />
           </button>
         </header>
 
         <div className="tabs">
           <button className={tab === "model" ? "active" : ""} onClick={() => setTab("model")}>
-            Model
+            {t("model")}
           </button>
           <button className={tab === "advanced" ? "active" : ""} onClick={() => setTab("advanced")}>
-            Advanced
+            {t("advanced")}
           </button>
         </div>
 
@@ -172,48 +148,45 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
                     onClick={() => update("backend", backend.id)}
                   >
                     <span className="backend-icon">{backend.icon}</span>
-                    <span className="backend-title">{backend.title}</span>
-                    <span className="backend-hint">{backend.hint}</span>
+                    <span className="backend-title">{t(backend.titleKey)}</span>
+                    <span className="backend-hint">{t(backend.hintKey)}</span>
                   </button>
                 ))}
               </div>
 
               <div className="section">
                 <div className="section-head">
-                  <h4>Local engine</h4>
+                  <h4>{t("localEngine")}</h4>
                   <span className={"badge" + (localReady ? " ok" : "")}>
-                    {localReady ? "Installed" : "Not installed"}
+                    {localReady ? t("installed") : t("notInstalled")}
                   </span>
                 </div>
                 <p className="section-hint">
-                  Downloads Python, PyTorch and the 6.7 GB Unlimited-SVG weights into{" "}
-                  <code>{status?.dataDir ?? "app data"}</code>. Local inference is fast on an NVIDIA
-                  GPU; on Apple silicon it is CPU-only and much slower (the automatic backend
-                  therefore prefers the cloud there).
+                  {t("localNote")} <code>{status?.dataDir ?? "app data"}</code>. {t("localNote2")}
                 </p>
 
                 <div className="field-row">
                   <label>
-                    Download source
+                    {t("downloadSource")}
                     <select
                       value={draft.mirror}
                       onChange={(e) => update("mirror", e.target.value as Settings["mirror"])}
                       disabled={setupRunning}
                     >
-                      <option value="modelscope">ModelScope (魔搭)</option>
-                      <option value="hf-mirror">Hugging Face mirror (hf-mirror.com)</option>
+                      <option value="modelscope">{t("mirrorModelscope")}</option>
+                      <option value="hf-mirror">{t("mirrorHf")}</option>
                     </select>
                   </label>
                   {isWindows && (
                     <label>
-                      PyTorch build
+                      {t("torchBuild")}
                       <select
                         value={draft.torchVariant}
                         onChange={(e) => update("torchVariant", e.target.value as Settings["torchVariant"])}
                         disabled={setupRunning}
                       >
-                        <option value="cuda">CUDA 12.6 (NVIDIA GPU)</option>
-                        <option value="cpu">CPU only</option>
+                        <option value="cuda">CUDA 12.6</option>
+                        <option value="cpu">CPU</option>
                       </select>
                     </label>
                   )}
@@ -222,14 +195,14 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
                 {setupRunning && (
                   <div className="progress-block">
                     <div className="progress-head">
-                      <span>{stageLabel || "Working…"}</span>
+                      <span>{stageLabel || t("working")}</span>
                       <span>{Math.round(percent)}%</span>
                     </div>
                     <div className="progress">
                       <div className="progress-fill" style={{ width: Math.max(2, percent) + "%" }} />
                     </div>
                     <div className="setup-log" ref={logRef}>
-                      {log.length === 0 ? <span className="setup-log-empty">Starting…</span> : null}
+                      {log.length === 0 ? <span className="setup-log-empty">{t("starting")}</span> : null}
                       {log.map((line, index) => (
                         <div key={index}>{line}</div>
                       ))}
@@ -241,19 +214,21 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
 
                 <div className="section-actions">
                   {setupRunning ? (
-                    <button className="ghost" onClick={() => void api.cancelSetup()}>
-                      Cancel download
+                    <button className="ghost-pill" onClick={() => void api.cancelSetup()}>
+                      {t("cancelDownload")}
                     </button>
                   ) : (
-                    <button className="primary" onClick={() => void startSetup()}>
-                      {localReady ? "Reinstall / repair engine" : "Download model & set up"}
+                    <button className="cta" onClick={() => void startSetup()}>
+                      {localReady ? t("reinstall") : t("downloadSetup")}
                     </button>
                   )}
-                  <button className="ghost" onClick={() => void api.openModelDir()}>
-                    Show model folder
+                  <button className="ghost-pill" onClick={() => void api.openModelDir()}>
+                    {t("showFolder")}
                   </button>
                   {status && status.modelBytes > 0 && (
-                    <span className="muted">On disk: {formatBytes(status.modelBytes)}</span>
+                    <span className="muted">
+                      {t("onDisk")}: {formatBytes(status.modelBytes)}
+                    </span>
                   )}
                 </div>
               </div>
@@ -261,10 +236,10 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
           ) : (
             <>
               <div className="section">
-                <h4>Generation</h4>
+                <h4>{t("generation")}</h4>
                 <div className="field-row">
                   <label>
-                    Max new tokens
+                    {t("maxTokens")}
                     <input
                       type="number"
                       min={512}
@@ -275,7 +250,7 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
                     />
                   </label>
                   <label>
-                    Temperature
+                    {t("temperature")}
                     <input
                       type="number"
                       min={0}
@@ -292,51 +267,46 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
                     checked={draft.autoContinue}
                     onChange={(e) => update("autoContinue", e.target.checked)}
                   />
-                  <span>Continue automatically when a drawing hits the token limit</span>
+                  <span>{t("autoContinue")}</span>
                 </label>
-                <p className="section-hint">
-                  0 temperature keeps CAD, charts and diagrams faithful; 0.5–0.8 is livelier for
-                  photos and illustrations.
-                </p>
+                <p className="section-hint">{t("temperatureHint")}</p>
               </div>
 
               <div className="section">
-                <h4>Local engine</h4>
+                <h4>{t("localRuntime")}</h4>
                 <div className="field-row">
                   <label>
-                    Device
+                    {t("device")}
                     <select
                       value={draft.device}
                       onChange={(e) => update("device", e.target.value as Settings["device"])}
                     >
-                      <option value="auto">Auto</option>
-                      <option value="cuda">NVIDIA CUDA</option>
-                      <option value="mps">Apple Metal (MPS) — experimental</option>
-                      <option value="cpu">CPU</option>
+                      <option value="auto">{t("deviceAuto")}</option>
+                      <option value="cuda">{t("deviceCuda")}</option>
+                      <option value="mps">{t("deviceMps")}</option>
+                      <option value="cpu">{t("deviceCpu")}</option>
                     </select>
                   </label>
                   <label>
-                    Input resolution
+                    {t("inputResolution")}
                     <select
                       value={draft.resolution}
                       onChange={(e) => update("resolution", e.target.value as Settings["resolution"])}
                     >
-                      <option value="auto">Auto (2048 on CUDA, 1024 otherwise)</option>
-                      <option value="2048">2048 (max detail, needs 30 GB+)</option>
-                      <option value="1024">1024 (lighter, Metal/CPU friendly)</option>
+                      <option value="auto">{t("resAuto")}</option>
+                      <option value="2048">{t("res2048")}</option>
+                      <option value="1024">{t("res1024")}</option>
                     </select>
                   </label>
                 </div>
-                <p className="section-hint">
-                  Changing the device or resolution restarts the local engine on the next run.
-                </p>
+                <p className="section-hint">{t("runtimeHint")}</p>
               </div>
 
               <div className="section">
-                <h4>OpenAI-compatible endpoint</h4>
+                <h4>{t("endpointTitle")}</h4>
                 <div className="field-col">
                   <label>
-                    Base URL
+                    {t("baseUrl")}
                     <input
                       value={draft.endpointBase}
                       placeholder="http://127.0.0.1:10000/v1"
@@ -345,14 +315,14 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
                   </label>
                   <div className="field-row">
                     <label>
-                      Model
+                      {t("modelName")}
                       <input
                         value={draft.endpointModel}
                         onChange={(e) => update("endpointModel", e.target.value)}
                       />
                     </label>
                     <label>
-                      API key
+                      {t("apiKey")}
                       <input
                         type="password"
                         value={draft.endpointKey}
@@ -362,25 +332,22 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
                     </label>
                   </div>
                 </div>
-                <p className="section-hint">
-                  Point this at a vLLM server started with the command from the model card. The app
-                  speaks the OpenAI chat-completions streaming API.
-                </p>
+                <p className="section-hint">{t("endpointSectionHint")}</p>
               </div>
 
               <div className="section">
-                <h4>Hugging Face Space</h4>
+                <h4>{t("hfSpace")}</h4>
                 <div className="field-col">
                   <label>
-                    Space URL
+                    {t("spaceUrl")}
                     <input value={draft.spaceUrl} onChange={(e) => update("spaceUrl", e.target.value)} />
                   </label>
                   <label>
-                    HF token (optional, raises ZeroGPU quota)
+                    {t("hfToken")}
                     <input
                       type="password"
                       value={draft.hfToken ?? ""}
-                      placeholder="hf_…"
+                      placeholder="hf_..."
                       onChange={(e) => update("hfToken", e.target.value)}
                     />
                   </label>
@@ -391,9 +358,9 @@ export function SettingsModal({ settings, engine, onClose, onSaved }: Props) {
         </div>
 
         <footer className="modal-foot">
-          <span className="muted">Changes save automatically</span>
-          <button className="primary" onClick={onClose}>
-            Done
+          <span className="muted">{t("autoSave")}</span>
+          <button className="ghost-pill" onClick={onClose}>
+            {t("done")}
           </button>
         </footer>
       </div>

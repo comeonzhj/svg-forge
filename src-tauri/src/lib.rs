@@ -255,6 +255,7 @@ pub fn run() {
         .setup(|app| {
             let paths = AppPaths::new(app.handle()).map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&paths.data).ok();
+            engine::kill_orphan_engine(&paths);
             let settings = Settings::load(&paths.settings_file);
             app.manage(AppState {
                 paths,
@@ -280,6 +281,14 @@ pub fn run() {
             reveal_path,
             open_model_dir,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            // Never leave a 7 GB python process behind when the window closes.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    engine::kill_orphan_engine(&state.paths);
+                }
+            }
+        });
 }

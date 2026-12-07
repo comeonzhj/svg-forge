@@ -1,8 +1,6 @@
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
-pub const MODEL_REPO: &str = "baidu/Unlimited-SVG";
-
 #[derive(Clone, Debug)]
 pub struct AppPaths {
     pub data: PathBuf,

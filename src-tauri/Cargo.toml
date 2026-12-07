@@ -1,6 +1,6 @@
 [package]
 name = "svg-forge"
-version = "0.1.0"
+version = "0.2.0"
 description = "Turn any image into an editable SVG with Unlimited-SVG"
 authors = ["Jia Zhang"]
 edition = "2021"
