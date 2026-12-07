@@ -1,0 +1,117 @@
+# SVG Forge
+
+把任意图片（照片、截图、手绘稿、图表、CAD 图）变成**可编辑的矢量 SVG**。
+图形界面基于 [Tauri 2](https://tauri.app) 构建，内核是百度开源的
+[Unlimited-SVG](https://github.com/baidu/Unlimited-SVG)（3.3B MoE，约 0.5B 激活参数）。
+
+> Turn any bitmap into a structured, editable SVG with Baidu's Unlimited-SVG model.
+> Native macOS + Windows desktop app, ~12 MB shell (no Electron), local or remote inference.
+
+---
+
+## 功能
+
+- **拖拽 / 粘贴**：拖入图片，或按 `Cmd/Ctrl + V` 直接粘贴剪贴板里的截图。
+- **流式生图**：模型边生成边渲染，SVG 在你眼前逐步"画"出来。
+- **保存 SVG / 复制代码**：一键存盘（`Cmd/Ctrl + S`）或把 SVG 源码复制到剪贴板。
+- **长图续画**：单次 token 用尽后自动续写（模型支持 partial-SVG continuation），
+  复杂大图不会画到一半被截断。
+- **三种后端**，随时切换：
+  | 后端 | 说明 |
+  | --- | --- |
+  | 本地模型 | 在自己的机器上跑 Unlimited-SVG，完全离线；安装时从 ModelScope 或 hf-mirror 下载 6.7 GB 权重 |
+  | 云端 Space | 直接调用 Hugging Face 上的 ZeroGPU Space，零下载、开箱即用 |
+  | 自定义 Endpoint | 接入你自己的 vLLM / 任意 OpenAI 兼容服务 |
+
+## 下载安装
+
+前往 [Releases](../../releases)：
+
+- **macOS**（Apple silicon / Intel）：`.dmg`，使用 Developer ID 签名并已通过 Apple 公证。
+- **Windows 10/11 x64**：`.exe`（NSIS 安装包）或 `.msi`。
+
+> Windows 版本未做代码签名，首次运行 SmartScreen 可能提示"未知发布者"，选择"更多信息 → 仍要运行"即可。
+
+## 让模型跑起来
+
+### 方式一：本地模型（推荐有 NVIDIA GPU 的机器）
+
+打开 **Settings → Model → Local model**，选择下载源：
+
+- **ModelScope（魔搭）**：国内直连，默认选项。
+- **Hugging Face mirror（hf-mirror.com）**：HF 国内镜像。
+
+点"Download model & set up"，客户端会自动完成：
+
+1. 用内置的 [uv](https://github.com/astral-sh/uv) 准备独立的 Python 3.12 运行环境（不影响系统 Python）；
+2. 安装 PyTorch（Windows 可选 CUDA 12.6 或纯 CPU）；
+3. 从所选镜像下载 6.7 GB 权重到应用数据目录，支持断点续传；
+4. 加载模型并常驻内存，之后的转换无需等待加载。
+
+模型运行设备自动选择：**CUDA → Apple Metal (MPS) → CPU**。
+
+> Apple silicon 上可以跑（MPS），但速度明显慢于 NVIDIA GPU；追求速度请用云端或自己的 vLLM 服务。
+
+### 方式二：云端（零配置）
+
+默认后端是"自动"：本地模型没装好时自动走 Hugging Face Space
+[`akhaliq/Unlimited-SVG-ZeroGPU`](https://huggingface.co/spaces/akhaliq/Unlimited-SVG-ZeroGPU)。
+免费额度受 ZeroGPU 配额限制，在 Settings → Advanced 里填自己的 `hf_` token 可以提升配额。
+
+### 方式三：自己的 vLLM 服务
+
+在按模型卡启动 vLLM 后（`--served-model-name Unlimited-SVG`），在
+**Settings → Advanced → OpenAI-compatible endpoint** 里填 `http://127.0.0.1:10000/v1` 即可。
+
+## 使用
+
+1. 拖入或粘贴图片（自动开始转换）；
+2. 等 SVG 画完，右侧可切到 **Code** 查看源码；
+3. `Cmd/Ctrl + S` 保存，或点 **Copy** 复制 SVG 代码。
+
+小贴士：
+
+- **温度**：CAD / 图表 / 需要精确还原的图用 `0`；照片、插画可以试 `0.5–0.8` 让笔触更活泼。
+- **Max tokens**：默认 8192；元素特别多的图建议 16000 以上，配合"自动续画"。
+
+## 从源码构建
+
+需要 Node.js 20+、Rust 1.92+。
+
+```bash
+npm install
+npm run fetch-uv          # 下载当前平台的 uv 二进制到 src-tauri/binaries/
+npm run tauri dev         # 开发模式
+npm run tauri build       # 产出安装包到 src-tauri/target/release/bundle/
+```
+
+macOS 发布版需要签名与公证：
+
+```bash
+export APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+export APPLE_ID="you@example.com"
+export APPLE_PASSWORD="app-specific-password"
+export APPLE_TEAM_ID="TEAMID"
+npm run tauri build
+```
+
+Windows 安装包由 GitHub Actions 在 `windows-latest` 上构建（见 `.github/workflows/release.yml`）。
+
+## 项目结构
+
+```
+src/                     React + TypeScript 界面（拖拽、流式预览、代码视图）
+src/lib/api.ts           Tauri 命令与事件的类型化封装
+src-tauri/src/           Rust 后端
+  convert.rs             三种推理后端 + 续画逻辑 + SVG 抽取
+  engine.rs              uv/Python 环境安装、模型下载、常驻推理进程
+  model.rs               断点续传下载器（ModelScope / hf-mirror）
+src-tauri/engine/        本地推理脚本（transformers + MPS/CUDA/CPU）
+```
+
+## 致谢与许可
+
+- 模型：[baidu/Unlimited-SVG](https://huggingface.co/baidu/Unlimited-SVG)（MIT），
+  权重不随本仓库分发，由客户端按需下载。
+- 应用本体：[MIT](LICENSE)。
+- 第三方组件见 [THIRD-PARTY.md](THIRD-PARTY.md)。

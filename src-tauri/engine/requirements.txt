@@ -1,0 +1,12 @@
+# Python runtime for the local Unlimited-SVG engine.
+# torch is installed separately by the app (platform specific index).
+transformers==4.46.3
+tokenizers==0.20.3
+safetensors>=0.4.5
+pillow>=10.3.0
+einops>=0.8.0
+addict>=2.4.0
+easydict>=1.13
+accelerate>=1.2.0
+numpy>=1.26,<2.3
+requests>=2.31.0
